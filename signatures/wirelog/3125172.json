@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "githubId": 3125172,
+  "signatures": [
+    {
+      "scope": "wirelog",
+      "version": "v1",
+      "sha256": "a44bd1c3590b8078a700616eee6de3eeaff6b887216ad74572d46d5a2c6b36b2",
+      "login": "justinjoy",
+      "signedAt": "2026-11-05T07:47:52Z",
+      "statement": "I have read and agree to wirelog CLA v1 (sha256:a44bd1c3590b8078a700616eee6de3eeaff6b887216ad74572d46d5a2c6b36b2).",
+      "evidence": {
+        "repository": "semantic-reasoning/sr-cla",
+        "issue": 1,
+        "commentId": 6652657377,
+        "url": "https://github.com/semantic-reasoning/sr-cla/issues/1#issuecomment-6652657377"
+      }
+    }
+  ]
+}
