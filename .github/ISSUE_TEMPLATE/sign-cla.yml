@@ -1,0 +1,21 @@
+name: Sign the wirelog CLA
+description: Read the agreement and record your consent with a separate comment.
+title: 'Sign the wirelog CLA'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [wirelog CLA v1](https://github.com/semantic-reasoning/sr-cla/blob/main/agreements/wirelog/v1.md).
+        After opening this issue, post a **new comment** containing exactly:
+
+        I have read and agree to wirelog CLA v1 (sha256:a44bd1c3590b8078a700616eee6de3eeaff6b887216ad74572d46d5a2c6b36b2).
+
+        Only your own GitHub account can record your consent. The public registry stores
+        your account ID, login, time, agreement hash and comment evidence. Opening this
+        issue or checking the box below alone does not record consent.
+  - type: checkboxes
+    attributes:
+      label: Next step
+      options:
+        - label: I understand that signing requires the exact comment above after opening this issue.
+          required: true

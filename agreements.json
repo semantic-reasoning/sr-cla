@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "registry": "semantic-reasoning/sr-cla",
+  "ref": "main",
+  "agreements": [{
+    "repository": "semantic-reasoning/wirelog",
+    "scope": "wirelog",
+    "version": "v1",
+    "path": "agreements/wirelog/v1.md",
+    "sha256": "a44bd1c3590b8078a700616eee6de3eeaff6b887216ad74572d46d5a2c6b36b2"
+  }]
+}

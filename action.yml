@@ -1,0 +1,9 @@
+name: Central CLA check
+description: Verify authenticated sr-cla records and publish a check on the exact PR head.
+inputs:
+  token:
+    description: Consumer repository GITHUB_TOKEN (contents/read, pull-requests/read, checks/write)
+    required: true
+runs:
+  using: node24
+  main: src/check.mjs

@@ -1,0 +1,23 @@
+name: Record CLA consent
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  issues: read
+jobs:
+  record:
+    if: >-
+      !github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, 'I have read and agree to ')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: node src/record.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
