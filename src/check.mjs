@@ -47,13 +47,19 @@ export async function uniqueHead(api, repository, number, sha) {
   }
   throw new Error('Open PR pagination limit exceeded.');
 }
-export async function checkPR(api, repository, number) {
+function matchesRun(pr, run) {
+  return pr.head?.sha === run.head_sha && pr.head.ref === run.head_branch &&
+    pr.head.repo?.id === run.head_repository.id;
+}
+
+export async function checkPR(api, repository, number, runSource = null) {
   const a = agreementFor(repository);
   requireThat(Number.isSafeInteger(number) && number > 0, 'Invalid PR number.');
   const prefix = `/repos/${repository}`;
   const pr = await api.request('GET', `${prefix}/pulls/${number}`);
   requireThat(pr.state === 'open' && ['main', '1.0'].includes(pr.base?.ref) &&
     pr.base?.repo?.full_name === repository && /^[a-f\d]{40}$/.test(pr.head?.sha), 'Invalid PR target.');
+  requireThat(!runSource || matchesRun(pr, runSource), 'PR source changed before validation.');
   const sha = pr.head.sha;
   const run = await api.request('POST', `${prefix}/check-runs`, { name: CHECK, head_sha: sha,
     status: 'in_progress', details_url: SIGN_URL,
@@ -86,6 +92,7 @@ export async function checkPR(api, repository, number) {
     }
     requireThat(!missing.length, `CLA consent required for: ${missing.join(', ')}. Sign at ${SIGN_URL}, then comment /cla recheck on this PR.`);
     const latest = await api.request('GET', `${prefix}/pulls/${number}`);
+    requireThat(!runSource || matchesRun(latest, runSource), 'PR source changed during validation.');
     requireThat(latest.head?.sha === sha && latest.state === 'open' && latest.commits === pr.commits &&
       latest.user?.id === pr.user.id && latest.base?.ref === pr.base.ref && latest.base?.sha === pr.base.sha, 'PR changed during validation; recheck its latest head.');
     await uniqueHead(api, repository, number, sha);
@@ -105,15 +112,29 @@ export async function targets(api, repository, eventName, event) {
     requireThat(event.action === 'created' && event.issue?.pull_request && event.comment?.body === '/cla recheck', 'Not a PR recheck request.');
     return [event.issue.number];
   }
-  requireThat(['schedule', 'workflow_dispatch'].includes(eventName), 'Unsupported check trigger.');
-  if (event.inputs?.pr) {
+  const run = eventName === 'workflow_run' ? event.workflow_run : null;
+  if (eventName === 'workflow_run') {
+    requireThat(event.action === 'completed' && run?.event === 'pull_request' &&
+      run.conclusion === 'success' && run.repository?.full_name === repository &&
+      run.name === 'CLA request' && run.path === '.github/workflows/cla-request.yml' &&
+      Number.isSafeInteger(run.head_repository?.id) && run.head_repository.id > 0 &&
+      typeof run.head_branch === 'string' && run.head_branch.length > 0 &&
+      typeof run.head_sha === 'string' && /^[a-f0-9]{40}$/.test(run.head_sha),
+      'Invalid CLA request workflow run.');
+  } else {
+    requireThat(['schedule', 'workflow_dispatch'].includes(eventName), 'Unsupported check trigger.');
+  }
+  if (!run && event.inputs?.pr) {
     requireThat(/^[1-9]\d*$/.test(event.inputs.pr), 'Invalid PR input.'); return [Number(event.inputs.pr)];
   }
   const numbers = [];
   for (let page = 1; page <= 100; page++) {
     const prs = await api.request('GET', `/repos/${repository}/pulls?state=open&per_page=100&page=${page}`);
     requireThat(Array.isArray(prs), 'Invalid open PR response.');
-    numbers.push(...prs.filter(p => ['main', '1.0'].includes(p.base?.ref)).map(p => p.number));
+    // Fork runs can have an empty pull_requests array. Resolve live PRs
+    // through the base repository and let uniqueHead reject shared commits.
+    numbers.push(...prs.filter(p => ['main', '1.0'].includes(p.base?.ref) &&
+      (!run || matchesRun(p, run))).map(p => p.number));
     if (prs.length < 100) return numbers;
   }
   throw new Error('Open PR pagination limit exceeded.');
@@ -124,9 +145,10 @@ export async function main() {
   agreementFor(repository);
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH));
   const numbers = await targets(api, repository, process.env.GITHUB_EVENT_NAME, event);
+  const source = process.env.GITHUB_EVENT_NAME === 'workflow_run' ? event.workflow_run : null;
   let ok = true;
   for (const number of numbers) {
-    try { if (!await checkPR(api, repository, number)) ok = false; }
+    try { if (!await checkPR(api, repository, number, source)) ok = false; }
     catch (e) { console.error(`PR ${number}: ${e.message}`); ok = false; }
   }
   if (!ok) process.exitCode = 1;

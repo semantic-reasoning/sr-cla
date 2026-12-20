@@ -56,14 +56,41 @@ shell code. Privileged events must not be extended with PR-head checkout.
 ## Add a consumer
 
 Add its reviewed agreement and immutable document hash to `agreements.json`,
-then publish a reviewed commit. Pin that commit in the consumer workflow:
+then publish a reviewed commit. Use these two workflows. The request name
+and path must match the checker. Choose an available hosted runner.
+
+`.github/workflows/cla-request.yml`
+
+```yaml
+name: CLA request
+
+on:
+  pull_request:
+    branches: [main, "1.0"]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  request:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo "Request CLA verification"
+```
+
+`.github/workflows/cla-required.yml`
 
 ```yaml
 name: CLA Required
+
 on:
-  pull_request_target:
-    branches: [main, '1.0']
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: ["CLA request"]
+    types: [completed]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -73,22 +100,39 @@ on:
         type: string
   schedule:
     - cron: '23 * * * *'
+
 permissions:
   contents: read
   pull-requests: read
   checks: write
+
 jobs:
   cla-signoff-gate:
+    # The action publishes the stable "CLA signoff gate" check on the PR HEAD.
+    # This evaluator job is deliberately named differently: comment/workflow_run
+    # workflow runs are not themselves reliable PR-head checks.
     name: CLA registry evaluator
     if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request && github.event.comment.body == '/cla recheck')
-    runs-on: ubuntu-latest
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success')) &&
+      (github.event_name != 'issue_comment' ||
+       (github.event.issue.pull_request && github.event.comment.body == '/cla recheck'))
+    runs-on: ubuntu-26.04
     steps:
+      # Trusted code only. Never check out or execute the PR's source here.
       - uses: semantic-reasoning/sr-cla@REPLACE_WITH_REVIEWED_40_CHARACTER_COMMIT
         with:
           token: ${{ github.token }}
 ```
+
+The request has no token permissions and supplies no artifacts. After a
+successful PR request the default-branch evaluator resolves open PRs using
+the source repository ID, branch and SHA. This works even when a fork has no
+associated PR in the event payload. Closed and superseded heads are skipped.
+The evaluator checks the source again before posting and before approval.
+If a request cannot run (for example due to merge conflicts), use a manual
+or comment recheck. Keep both workflows on the default branch.
 
 The evaluator job is distinct from the **CLA signoff gate** check it publishes
 on the PR head. If enforcing CLA with repository rules, require the latter,
@@ -122,9 +166,9 @@ failed registry/API request produces a failing check when the Checks API is
 available. If GitHub itself prevents creating/updating a check, the evaluator
 workflow fails and maintainers must rerun it after service recovery.
 
-GitHub is changing default `pull_request_target` policy on December 2, 2026;
-ensure consumer Actions event policy permits this metadata-only workflow:
-[GitHub announcement](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/).
+Older consumers can still use the existing `pull_request_target` handler.
+The two-workflow setup works with GitHub’s [default event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+without granting that event an exception.
 
 ## Development
 

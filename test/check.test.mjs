@@ -123,3 +123,76 @@ test('edited trigger rechecks new base and fails new unsigned author', async () 
   assert.equal(await checkPR(f.api, repo, numbers[0]), false);
   assert.equal(f.updates.at(-1).conclusion, 'failure');
 });
+
+function completedRequest() {
+  return {
+    repository: { full_name: repo }, action: 'completed',
+    workflow_run: {
+      name: 'CLA request', path: '.github/workflows/cla-request.yml',
+      event: 'pull_request', conclusion: 'success', repository: { full_name: repo },
+      head_repository: { id: 123 }, head_branch: 'feature', head_sha: sha,
+      pull_requests: []
+    }
+  };
+}
+
+function openPull(number = 42) {
+  return { number, base: { ref: 'main', repo: { full_name: repo } },
+    head: { sha, ref: 'feature', repo: { id: 123 } } };
+}
+
+test('workflow_run finds a fork PR on the next page without trusting the event PR list', async () => {
+  const event = completedRequest();
+  const other = openPull(8); other.head.repo.id++;
+  const branch = openPull(9); branch.head.ref = 'other';
+  const target = openPull(); target.base.ref = '1.0';
+  const api = { request: async (method, path) => {
+    assert.equal(method, 'GET');
+    if (path.endsWith('&page=1')) return Array(100).fill(other);
+    assert.ok(path.endsWith('&page=2'));
+    return [branch, target];
+  } };
+  assert.deepEqual(await targets(api, repo, 'workflow_run', event), [42]);
+  event.workflow_run.pull_requests = [{ number: 8 }];
+  assert.deepEqual(await targets(api, repo, 'workflow_run', event), [42]);
+});
+
+test('workflow_run rejects unrelated or incomplete events before lookup', async () => {
+  for (const changes of [
+    { name: 'CI PR' }, { path: '.github/workflows/other.yml' },
+    { event: 'push' }, { conclusion: 'failure' }, { repository: { full_name: 'other/repo' } },
+    { head_repository: null }, { head_repository: { id: 0 } }, { head_sha: 'invalid' },
+    { head_branch: '' }
+  ]) {
+    const event = completedRequest();
+    Object.assign(event.workflow_run, changes);
+    await assert.rejects(targets({}, repo, 'workflow_run', event), /Invalid CLA request/);
+  }
+  const event = completedRequest(); event.action = 'requested';
+  await assert.rejects(targets({}, repo, 'workflow_run', event), /Invalid CLA request/);
+});
+
+test('workflow_run ignores superseded heads and out-of-scope bases', async () => {
+  const stale = openPull(); stale.head.sha = 'b'.repeat(40);
+  const other = openPull(9); other.base.ref = 'legacy';
+  const api = { request: async () => [stale, other] };
+  assert.deepEqual(await targets(api, repo, 'workflow_run', completedRequest()), []);
+});
+
+test('workflow_run rechecks the source before creating a check and before success', async () => {
+  const run = completedRequest().workflow_run;
+  const f = checker(); Object.assign(f.pr.head, openPull().head);
+  assert.equal(await checkPR(f.api, repo, 42, run), true);
+  f.pr.head.sha = 'b'.repeat(40);
+  await assert.rejects(checkPR(f.api, repo, 42, run), /source changed/);
+  assert.equal(f.creates.length, 1);
+  f.pr.head.sha = sha;
+  const original = f.api.request; let reads = 0;
+  f.api.request = async (...args) => {
+    const result = await original(...args);
+    if (args[1].endsWith('/pulls/42') && ++reads === 2) result.head.repo.id++;
+    return result;
+  };
+  assert.equal(await checkPR(f.api, repo, 42, run), false);
+  assert.equal(f.updates.at(-1).conclusion, 'failure');
+});
